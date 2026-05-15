@@ -1,0 +1,199 @@
+from rest_framework import serializers
+from django.contrib.auth.models import User
+
+from .models import (
+    Recipe,
+    Ingredient,
+    Equipment,
+    Photo,
+    Comment,
+    AdminComment
+)
+
+
+# =========================
+# User
+# =========================
+class UserSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ['id', 'username', 'email']
+
+
+# =========================
+# Ingredient
+# =========================
+class IngredientSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Ingredient
+        fields = ['id', 'name']
+
+
+# =========================
+# Equipment
+# =========================
+class EquipmentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Equipment
+        fields = ['id', 'name']
+
+
+# =========================
+# Photo
+# =========================
+class PhotoSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Photo
+        fields = ['id', 'image_url']
+
+
+# =========================
+# Comment
+# =========================
+class CommentSerializer(serializers.ModelSerializer):
+    user = UserSerializer(read_only=True)
+
+    class Meta:
+        model = Comment
+        fields = [
+            'id',
+            'user',
+            'rating',
+            'content',
+            'created_at'
+        ]
+
+
+# =========================
+# Admin Comment
+# =========================
+class AdminCommentSerializer(serializers.ModelSerializer):
+    admin = UserSerializer(read_only=True)
+
+    class Meta:
+        model = AdminComment
+        fields = [
+            'id',
+            'admin',
+            'content',
+            'created_at'
+        ]
+
+
+# =========================
+# Recipe list serializer
+# (для списка рецептов)
+# =========================
+class RecipeListSerializer(serializers.ModelSerializer):
+    author = UserSerializer(read_only=True)
+    photos = PhotoSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Recipe
+        fields = [
+            'id',
+            'name',
+            'author',
+            'cooking_time',
+            'calories',
+            'dish_type',
+            'state',
+            'photos',
+            'created_at'
+        ]
+
+
+# =========================
+# Recipe detail serializer
+# (полная информация)
+# =========================
+class RecipeDetailSerializer(serializers.ModelSerializer):
+    author = UserSerializer(read_only=True)
+    ingredients = IngredientSerializer(many=True, read_only=True)
+    equipment = EquipmentSerializer(many=True, read_only=True)
+    photos = PhotoSerializer(many=True, read_only=True)
+    comments = CommentSerializer(many=True, read_only=True)
+    admin_comments = AdminCommentSerializer(many=True, read_only=True)
+
+    favorites_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Recipe
+        fields = [
+            'id',
+            'author',
+            'name',
+            'cooking_time',
+            'calories',
+            'dish_type',
+            'state',
+            'cooking_steps',
+            'ingredients',
+            'equipment',
+            'photos',
+            'comments',
+            'admin_comments',
+            'favorites_count',
+            'created_at',
+            'updated_at'
+        ]
+
+    def get_favorites_count(self, obj):
+        return obj.favorite_by.count()
+
+
+# =========================
+# Recipe create/update
+# =========================
+class RecipeCreateUpdateSerializer(serializers.ModelSerializer):
+    ingredients = serializers.PrimaryKeyRelatedField(
+        queryset=Ingredient.objects.all(),
+        many=True
+    )
+
+    equipment = serializers.PrimaryKeyRelatedField(
+        queryset=Equipment.objects.all(),
+        many=True,
+        required=False
+    )
+
+    class Meta:
+        model = Recipe
+        fields = [
+            'name',
+            'cooking_time',
+            'calories',
+            'dish_type',
+            'state',
+            'cooking_steps',
+            'ingredients',
+            'equipment'
+        ]
+
+    def create(self, validated_data):
+        ingredients = validated_data.pop('ingredients')
+        equipment = validated_data.pop('equipment', [])
+
+        recipe = Recipe.objects.create(**validated_data)
+
+        recipe.ingredients.set(ingredients)
+        recipe.equipment.set(equipment)
+
+        return recipe
+
+    def update(self, instance, validated_data):
+        ingredients = validated_data.pop('ingredients', None)
+        equipment = validated_data.pop('equipment', None)
+
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+
+        instance.save()
+
+        if ingredients is not None:
+            instance.ingredients.set(ingredients)
+
+        if equipment is not None:
+            instance.equipment.set(equipment)
+
+        return instance
