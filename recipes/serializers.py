@@ -110,7 +110,7 @@ class RecipeListSerializer(serializers.ModelSerializer):
 class RecipeDetailSerializer(serializers.ModelSerializer):
     author = UserSerializer(read_only=True)
     ingredients = IngredientSerializer(many=True, read_only=True)
-    equipment = EquipmentSerializer(many=True, read_only=True)
+    equipments = EquipmentSerializer(many=True, read_only=True)
     photos = PhotoSerializer(many=True, read_only=True)
     comments = CommentSerializer(many=True, read_only=True)
     admin_comments = AdminCommentSerializer(many=True, read_only=True)
@@ -129,7 +129,7 @@ class RecipeDetailSerializer(serializers.ModelSerializer):
             'state',
             'cooking_steps',
             'ingredients',
-            'equipment',
+            'equipments',
             'photos',
             'comments',
             'admin_comments',

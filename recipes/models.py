@@ -91,7 +91,7 @@ class Recipe(models.Model):
         related_name='recipes'
     )
 
-    equipment = models.ManyToManyField(
+    equipments = models.ManyToManyField(
         Equipment,
         related_name='recipes',
         blank=True
