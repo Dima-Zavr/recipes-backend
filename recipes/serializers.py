@@ -5,6 +5,7 @@ from .models import (
     Recipe,
     Ingredient,
     Equipment,
+    DishType,
     Photo,
     Comment,
     AdminComment
@@ -35,6 +36,14 @@ class IngredientSerializer(serializers.ModelSerializer):
 class EquipmentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Equipment
+        fields = ['id', 'name']
+
+# =========================
+# DishType
+# =========================
+class DishTypeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = DishType
         fields = ['id', 'name']
 
 
@@ -87,6 +96,7 @@ class AdminCommentSerializer(serializers.ModelSerializer):
 class RecipeListSerializer(serializers.ModelSerializer):
     author = UserSerializer(read_only=True)
     photos = PhotoSerializer(many=True, read_only=True)
+    dish_types = DishTypeSerializer(many=True, read_only=True)
 
     class Meta:
         model = Recipe
@@ -96,7 +106,7 @@ class RecipeListSerializer(serializers.ModelSerializer):
             'author',
             'cooking_time',
             'calories',
-            'dish_type',
+            'dish_types',
             'state',
             'photos',
             'created_at'
@@ -111,6 +121,7 @@ class RecipeDetailSerializer(serializers.ModelSerializer):
     author = UserSerializer(read_only=True)
     ingredients = IngredientSerializer(many=True, read_only=True)
     equipments = EquipmentSerializer(many=True, read_only=True)
+    dish_types = DishTypeSerializer(many=True, read_only=True)
     photos = PhotoSerializer(many=True, read_only=True)
     comments = CommentSerializer(many=True, read_only=True)
     admin_comments = AdminCommentSerializer(many=True, read_only=True)
@@ -125,7 +136,7 @@ class RecipeDetailSerializer(serializers.ModelSerializer):
             'name',
             'cooking_time',
             'calories',
-            'dish_type',
+            'dish_types',
             'state',
             'cooking_steps',
             'ingredients',
@@ -151,8 +162,14 @@ class RecipeCreateUpdateSerializer(serializers.ModelSerializer):
         many=True
     )
 
-    equipment = serializers.PrimaryKeyRelatedField(
+    equipments = serializers.PrimaryKeyRelatedField(
         queryset=Equipment.objects.all(),
+        many=True,
+        required=False
+    )
+
+    dish_types = serializers.PrimaryKeyRelatedField(
+        queryset=DishType.objects.all(),
         many=True,
         required=False
     )
@@ -163,27 +180,30 @@ class RecipeCreateUpdateSerializer(serializers.ModelSerializer):
             'name',
             'cooking_time',
             'calories',
-            'dish_type',
+            'dish_types',
             'state',
             'cooking_steps',
             'ingredients',
-            'equipment'
+            'equipments'
         ]
 
     def create(self, validated_data):
         ingredients = validated_data.pop('ingredients')
-        equipment = validated_data.pop('equipment', [])
+        equipments = validated_data.pop('equipments', [])
+        dish_types = validated_data.pop('dish_types', [])
 
         recipe = Recipe.objects.create(**validated_data)
 
         recipe.ingredients.set(ingredients)
-        recipe.equipment.set(equipment)
+        recipe.equipments.set(equipments)
+        recipe.dish_types.set(dish_types)
 
         return recipe
 
     def update(self, instance, validated_data):
         ingredients = validated_data.pop('ingredients', None)
-        equipment = validated_data.pop('equipment', None)
+        equipments = validated_data.pop('equipments', None)
+        dish_types = validated_data.pop('dish_types', None)
 
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
@@ -193,7 +213,10 @@ class RecipeCreateUpdateSerializer(serializers.ModelSerializer):
         if ingredients is not None:
             instance.ingredients.set(ingredients)
 
-        if equipment is not None:
-            instance.equipment.set(equipment)
+        if equipments is not None:
+            instance.equipment.set(equipments)
+
+        if dish_types is not None:
+            instance.dish_types.set(dish_types)
 
         return instance

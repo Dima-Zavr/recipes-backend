@@ -70,14 +70,6 @@ class Recipe(models.Model):
     cooking_time = models.PositiveIntegerField()
     calories = models.PositiveIntegerField()
 
-    dish_type = models.ForeignKey(
-        DishType,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name='recipes'
-    )
-
     state = models.CharField(
         max_length=20,
         choices=STATE_TYPES,
@@ -93,6 +85,12 @@ class Recipe(models.Model):
 
     equipments = models.ManyToManyField(
         Equipment,
+        related_name='recipes',
+        blank=True
+    )
+
+    dish_types = models.ManyToManyField(
+        DishType,
         related_name='recipes',
         blank=True
     )
