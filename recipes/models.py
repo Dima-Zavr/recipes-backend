@@ -89,15 +89,9 @@ class Recipe(models.Model):
         blank=True
     )
 
-    dish_types = models.ManyToManyField(
+    dishtypes = models.ManyToManyField(
         DishType,
         related_name='recipes',
-        blank=True
-    )
-
-    favorite_by = models.ManyToManyField(
-        User,
-        related_name='favorite_recipes',
         blank=True
     )
 

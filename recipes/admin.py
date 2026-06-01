@@ -12,7 +12,7 @@ from .models import (
 
 @admin.register(Recipe)
 class RecipeAdmin(admin.ModelAdmin):
-    filter_horizontal = ('ingredients', 'equipments')
+    filter_horizontal = ('ingredients', 'equipments', 'dishtypes')
 
 admin.site.register(User)
 admin.site.register(Ingredient)
