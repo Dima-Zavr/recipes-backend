@@ -38,18 +38,19 @@ class Equipment(models.Model):
 
 
 # =========================
+# Dish Type
+# =========================
+class DishType(models.Model):
+    name = models.CharField(max_length=50, unique=True)
+
+    def __str__(self):
+        return self.name
+
+
+# =========================
 # Recipe
 # =========================
 class Recipe(models.Model):
-
-    DISH_TYPES = [
-        ('breakfast', 'Breakfast'),
-        ('lunch', 'Lunch'),
-        ('dinner', 'Dinner'),
-        ('dessert', 'Dessert'),
-        ('snack', 'Snack'),
-        ('drink', 'Drink'),
-    ]
 
     STATE_TYPES = [
         ('draft', 'Draft'),
@@ -69,9 +70,12 @@ class Recipe(models.Model):
     cooking_time = models.PositiveIntegerField()
     calories = models.PositiveIntegerField()
 
-    dish_type = models.CharField(
-        max_length=20,
-        choices=DISH_TYPES
+    dish_type = models.ForeignKey(
+        DishType,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='recipes'
     )
 
     state = models.CharField(

@@ -4,6 +4,7 @@ from .models import (
     Recipe,
     Ingredient,
     Equipment,
+    DishType,
     Photo,
     Comment,
     AdminComment
@@ -16,6 +17,7 @@ class RecipeAdmin(admin.ModelAdmin):
 admin.site.register(User)
 admin.site.register(Ingredient)
 admin.site.register(Equipment)
+admin.site.register(DishType)
 admin.site.register(Photo)
 admin.site.register(Comment)
 admin.site.register(AdminComment)
