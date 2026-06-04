@@ -1,3 +1,159 @@
-from django.shortcuts import render
+# recipes/views.py
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticatedOrReadOnly
+from rest_framework.response import Response
+from rest_framework.pagination import PageNumberPagination
+from django.db.models import Q
+from django.core.paginator import Paginator
+from .models import Recipe, User, DishType
+from .serializers import RecipeCardSerializer
 
-# Create your views here.
+class CustomPagination(PageNumberPagination):
+    """Кастомная пагинация"""
+    page_size = 10
+    page_size_query_param = 'limit'
+    max_page_size = 100
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticatedOrReadOnly])
+def card_recipes(request, type_recipes):
+    """
+    Эндпоинт для получения карточек рецептов
+    """
+    try:
+        # Получаем параметры из query string
+        search = request.query_params.get('search', '')
+        times_min = request.query_params.get('times[min]')
+        times_max = request.query_params.get('times[max]')
+        cals_min = request.query_params.get('cals[min]')
+        cals_max = request.query_params.get('cals[max]')
+        types = request.query_params.getlist('types[]') or request.query_params.getlist('types')
+        sort = request.query_params.get('sort', '')
+        page = int(request.query_params.get('page', 1))
+        limit = int(request.query_params.get('limit', 10))
+
+        # Проверка на корректность параметров
+        if page < 1 or limit < 1:
+            return Response(
+                {"message": "Некорректные параметры пагинации"},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Вычисление количества рецептов для пропуска
+        skip = (page - 1) * limit
+
+        # Создание фильтра
+        filters = Q()
+
+        # Поиск по имени
+        if search:
+            filters &= Q(name__icontains=search)
+
+        # Фильтр по времени приготовления
+        if times_min or times_max:
+            time_filter = {}
+            if times_min:
+                time_filter['cooking_time__gte'] = int(times_min)
+            if times_max:
+                time_filter['cooking_time__lte'] = int(times_max)
+            filters &= Q(**time_filter)
+
+        # Фильтр по калориям
+        if cals_min or cals_max:
+            cal_filter = {}
+            if cals_min:
+                cal_filter['calories__gte'] = int(cals_min)
+            if cals_max:
+                cal_filter['calories__lte'] = int(cals_max)
+            filters &= Q(**cal_filter)
+
+        # Фильтр по типам блюд
+        if types and len(types) > 0:
+            filters &= Q(dish_types__slug__in=types)
+
+        # Дополнительные фильтры в зависимости от типа рецептов
+        if type_recipes == "myRecipes":
+            # Рецепты текущего пользователя
+            if not request.user.is_authenticated:
+                return Response(
+                    {"message": "Вы не авторизованы"},
+                    status=status.HTTP_401_UNAUTHORIZED
+                )
+            filters &= Q(author=request.user)
+
+        elif type_recipes == "likeRecipes":
+            # Рецепты, которые пользователь добавил в избранное
+            if not request.user.is_authenticated:
+                return Response(
+                    {"message": "Вы не авторизованы"},
+                    status=status.HTTP_401_UNAUTHORIZED
+                )
+            # Получаем рецепты, которые пользователь лайкнул
+            liked_recipes = request.user.liked_recipes.all()
+            filters &= Q(id__in=liked_recipes)
+
+        # Создание сортировки
+        order_by = []
+        if sort == "asc_cook_time":
+            order_by.append('cooking_time')
+        elif sort == "desc_cook_time":
+            order_by.append('-cooking_time')
+        elif sort == "asc_calories":
+            order_by.append('calories')
+        elif sort == "desc_calories":
+            order_by.append('-calories')
+        else:
+            order_by.append('-created_at')  # По умолчанию: новые сначала
+
+        # Запрос рецептов из базы данных с пагинацией
+        recipes = Recipe.objects.filter(filters)
+        
+        # Применяем сортировку
+        if order_by:
+            recipes = recipes.order_by(*order_by)
+        
+        # Получаем общее количество до пагинации
+        total_recipes = recipes.count()
+        
+        # Применяем пагинацию
+        recipes = recipes[skip:skip + limit]
+        
+        # Сериализуем рецепты с контекстом для получения лайков
+        serializer = RecipeCardSerializer(recipes, many=True, context={'request': request})
+        
+        # Формирование данных для фильтров (опционально)
+        filter_data = {}
+        # Здесь можно добавить логику для получения доступных фильтров
+        # Например, список всех типов блюд
+        dish_types = DishType.objects.all().values('name')
+        filter_data['types'] = list(dish_types)
+        
+        # Доступные опции сортировки
+        sort_options = [
+            {"value": "default", "label": "По умолчанию"},
+            {"value": "asc_cook_time", "label": "По возрастанию времени приготовления"},
+            {"value": "desc_cook_time", "label": "По убыванию времени приготовления"},
+            {"value": "asc_calories", "label": "По возрастанию калорий"},
+            {"value": "desc_calories", "label": "По убыванию калорий"}
+        ]
+        
+        # Формирование ответа
+        response_data = {
+            "recipes": serializer.data,
+            "meta": {
+                "totalRecipes": total_recipes,
+                "totalPages": (total_recipes + limit - 1) // limit,  # ceil division
+                "currentPage": page,
+                "filters": filter_data,
+                "sort": sort_options
+            }
+        }
+        
+        return Response(response_data, status=status.HTTP_200_OK)
+        
+    except Exception as error:
+        return Response(
+            {"message": str(error)},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )

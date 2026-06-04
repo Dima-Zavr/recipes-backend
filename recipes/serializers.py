@@ -89,68 +89,50 @@ class AdminCommentSerializer(serializers.ModelSerializer):
         ]
 
 
-# =========================
-# Recipe list serializer
-# (для списка рецептов)
-# =========================
-class RecipeListSerializer(serializers.ModelSerializer):
-    author = UserSerializer(read_only=True)
-    photos = PhotoSerializer(many=True, read_only=True)
-    dish_types = DishTypeSerializer(many=True, read_only=True)
-
+# ===============================================
+# Recipe card serializer (для карточек рецептов)
+# ===============================================
+class RecipeCardSerializer(serializers.ModelSerializer):
+    """Сериализатор для карточек рецептов"""
+    photos = serializers.SerializerMethodField()
+    like = serializers.SerializerMethodField()
+    
     class Meta:
         model = Recipe
-        fields = [
-            'id',
-            'name',
-            'author',
-            'cooking_time',
-            'calories',
-            'dish_types',
-            'state',
-            'photos',
-            'created_at'
-        ]
+        fields = ['id', 'name', 'photos', 'cooking_time', 'calories', 'like']
+    
+    def get_photos(self, obj):
+        """Возвращает список URL всех фотографий рецепта"""
+        return [photo.image_url for photo in obj.photos.all()]
+    
+    def get_like(self, obj):
+        """Проверяет, лайкнул ли текущий пользователь этот рецепт"""
+        request = self.context.get('request')
+        if request and request.user.is_authenticated:
+            return request.user.liked_recipes.filter(id=obj.id).exists()
+        return False
 
 
-# =========================
-# Recipe detail serializer
-# (полная информация)
-# =========================
+# =============================================
+# Recipe detail serializer (полная информация)
+# =============================================
 class RecipeDetailSerializer(serializers.ModelSerializer):
-    author = UserSerializer(read_only=True)
-    ingredients = IngredientSerializer(many=True, read_only=True)
-    equipments = EquipmentSerializer(many=True, read_only=True)
-    dish_types = DishTypeSerializer(many=True, read_only=True)
+    """Для детальной страницы рецепта (полная информация)"""
     photos = PhotoSerializer(many=True, read_only=True)
-    comments = CommentSerializer(many=True, read_only=True)
-    admin_comments = AdminCommentSerializer(many=True, read_only=True)
-
-    favorites_count = serializers.SerializerMethodField()
-
+    ingredients = IngredientSerializer(many=True, read_only=True)
+    equipment = EquipmentSerializer(many=True, read_only=True)
+    author = serializers.StringRelatedField()
+    like = serializers.SerializerMethodField()
+    
     class Meta:
         model = Recipe
-        fields = [
-            'id',
-            'author',
-            'name',
-            'cooking_time',
-            'calories',
-            'dish_types',
-            'state',
-            'cooking_steps',
-            'ingredients',
-            'equipments',
-            'photos',
-            'comments',
-            'admin_comments',
-            'favorites_count',
-            'created_at',
-            'updated_at'
-        ]
-
-    def get_favorites_count(self, obj):
-        return obj.favorite_by.count()
+        fields = '__all__'
+    
+    def get_like(self, obj):
+        request = self.context.get('request')
+        if request and request.user.is_authenticated:
+            return request.user.liked_recipes.filter(id=obj.id).exists()
+        return False
 
 
 # =========================
