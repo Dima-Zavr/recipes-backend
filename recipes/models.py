@@ -14,6 +14,8 @@ class User(AbstractUser):
         blank=True
     )
 
+    refresh_token = models.TextField(blank=True, null=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
 
 

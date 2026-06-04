@@ -10,6 +10,9 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
+from dotenv import load_dotenv
+import os
+from datetime import timedelta
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -21,6 +24,18 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = 'django-insecure-7yes&65z$=uv8+e$ty=cgq8-t5em$65vya2ak46z_*7fyft&)l'
+
+# Секретные ключи для JWT
+load_dotenv()
+
+ACCESS_TOKEN_SECRET = os.getenv('ACCESS_TOKEN_SECRET')
+REFRESH_TOKEN_SECRET = os.getenv('REFRESH_TOKEN_SECRET')
+
+# Настройки JWT
+JWT_SETTINGS = {
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=2),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=14),
+}
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
@@ -59,6 +74,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'recipes.middleware.JWTAuthenticationMiddleware',
 ]
 
 CORS_ALLOWED_ORIGINS = [

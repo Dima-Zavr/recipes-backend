@@ -1,13 +1,15 @@
-# recipes/views.py
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import IsAuthenticatedOrReadOnly
+from rest_framework.permissions import AllowAny, IsAuthenticated, IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
 from rest_framework.pagination import PageNumberPagination
 from django.db.models import Q
 from django.core.paginator import Paginator
 from .models import Recipe, User, DishType
 from .serializers import RecipeCardSerializer
+from django.contrib.auth import get_user_model
+from .auth_serializers import RegisterSerializer, LoginSerializer, UpdateTokenSerializer
+from .jwt_utils import verify_refresh_token, generate_access_token, generate_refresh_token
 
 class CustomPagination(PageNumberPagination):
     """Кастомная пагинация"""
@@ -16,7 +18,7 @@ class CustomPagination(PageNumberPagination):
     max_page_size = 100
 
 @api_view(['GET'])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([AllowAny])
 def card_recipes(request, type_recipes):
     """
     Эндпоинт для получения карточек рецептов
@@ -155,5 +157,100 @@ def card_recipes(request, type_recipes):
     except Exception as error:
         return Response(
             {"message": str(error)},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+
+
+User = get_user_model()
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def register(request):
+    """Регистрация нового пользователя"""
+    serializer = RegisterSerializer(data=request.data)
+    if serializer.is_valid():
+        result = serializer.save()
+        return Response({
+            'accessToken': result['access_token'],
+            'refreshToken': result['refresh_token']
+        }, status=status.HTTP_200_OK)
+    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def login(request):
+    """Вход пользователя"""
+    serializer = LoginSerializer(data=request.data)
+    if serializer.is_valid():
+        result = serializer.validated_data
+        return Response({
+            'message': 'Успешный вход',
+            'user': {
+                'email': result['user'].email
+            },
+            'access_token': result['access_token'],
+            'refresh_token': result['refresh_token']
+        }, status=status.HTTP_200_OK)
+    return Response(serializer.errors, status=status.HTTP_401_UNAUTHORIZED)
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def update_token(request):
+    """Обновление access и refresh токенов"""
+    try:
+        serializer = UpdateTokenSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(
+                {"message": "Refresh token отсутствует"},
+                status=status.HTTP_401_UNAUTHORIZED
+            )
+        
+        refresh_token = serializer.validated_data['refresh_token']
+        
+        # Верификация refresh token
+        payload = verify_refresh_token(refresh_token)
+        if not payload:
+            return Response(
+                {"message": "Недействительный refresh token"},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        # Поиск пользователя по id из токена
+        try:
+            user = User.objects.get(id=payload['id'])
+        except User.DoesNotExist:
+            return Response(
+                {"message": "Недействительный refresh token"},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        # Проверяем, совпадает ли refresh token с сохраненным в БД
+        if user.refresh_token != refresh_token:
+            return Response(
+                {"message": "Недействительный refresh token"},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        # Генерация нового access token
+        access_token = generate_access_token(user.id)
+        
+        # Генерация нового refresh token
+        new_refresh_token = generate_refresh_token(user.id)
+        
+        # Сохранение нового refresh token в базе данных
+        user.refresh_token = new_refresh_token
+        user.save()
+        
+        # Возвращаем новые токены
+        return Response({
+            'access_token': access_token,
+            'refresh_token': new_refresh_token
+        }, status=status.HTTP_200_OK)
+        
+    except Exception as error:
+        return Response(
+            {"message": f"Ошибка сервера: {str(error)}"},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
