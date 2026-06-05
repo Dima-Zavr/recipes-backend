@@ -69,7 +69,7 @@ class Recipe(models.Model):
     name = models.CharField(max_length=255)
     description = models.TextField(blank=True, default='')
 
-    cooking_time = models.PositiveIntegerField()
+    cook_time = models.PositiveIntegerField()
     calories = models.PositiveIntegerField()
 
     state = models.CharField(
@@ -78,7 +78,7 @@ class Recipe(models.Model):
         default='draft'
     )
 
-    cooking_steps = models.TextField()
+    cook_steps = models.TextField()
 
     ingredients = models.ManyToManyField(
         Ingredient,

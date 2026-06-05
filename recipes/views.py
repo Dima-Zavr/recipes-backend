@@ -3,13 +3,17 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated, IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
 from rest_framework.pagination import PageNumberPagination
+from django.views.decorators.csrf import csrf_exempt
 from django.db.models import Q
-from django.core.paginator import Paginator
+from django.shortcuts import get_object_or_404
 from .models import Recipe, User, DishType
-from .serializers import RecipeCardSerializer
+from .serializers import RecipeCardSerializer, RecipeInfSerializer
 from django.contrib.auth import get_user_model
-from .auth_serializers import RegisterSerializer, LoginSerializer, UpdateTokenSerializer
+from .auth_serializers import RegisterSerializer, LoginSerializer, UpdateTokenSerializer, UserDataSerializer, ChangeUserDataSerializer, ChangePasswordSerializer
 from .jwt_utils import verify_refresh_token, generate_access_token, generate_refresh_token
+
+User = get_user_model()
+
 
 class CustomPagination(PageNumberPagination):
     """Кастомная пагинация"""
@@ -20,9 +24,7 @@ class CustomPagination(PageNumberPagination):
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def card_recipes(request, type_recipes):
-    """
-    Эндпоинт для получения карточек рецептов
-    """
+    """Эндпоинт для получения карточек рецептов"""
     try:
         # Получаем параметры из query string
         search = request.query_params.get('search', '')
@@ -56,9 +58,9 @@ def card_recipes(request, type_recipes):
         if times_min or times_max:
             time_filter = {}
             if times_min:
-                time_filter['cooking_time__gte'] = int(times_min)
+                time_filter['cook_time__gte'] = int(times_min)
             if times_max:
-                time_filter['cooking_time__lte'] = int(times_max)
+                time_filter['cook_time__lte'] = int(times_max)
             filters &= Q(**time_filter)
 
         # Фильтр по калориям
@@ -98,9 +100,9 @@ def card_recipes(request, type_recipes):
         # Создание сортировки
         order_by = []
         if sort == "asc_cook_time":
-            order_by.append('cooking_time')
+            order_by.append('cook_time')
         elif sort == "desc_cook_time":
-            order_by.append('-cooking_time')
+            order_by.append('-cook_time')
         elif sort == "asc_calories":
             order_by.append('calories')
         elif sort == "desc_calories":
@@ -161,7 +163,20 @@ def card_recipes(request, type_recipes):
         )
 
 
-User = get_user_model()
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def inf_recipe(request, recipe_id):
+    try:
+        recipe = get_object_or_404(Recipe, id=recipe_id)
+        serializer = RecipeInfSerializer(recipe, context={'request': request})
+
+        return Response(serializer.data, status=status.HTTP_200_OK)
+    except Exception as error:
+        return Response(
+            {"message": str(error)},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
@@ -252,5 +267,93 @@ def update_token(request):
     except Exception as error:
         return Response(
             {"message": f"Ошибка сервера: {str(error)}"},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def get_user_data(request):
+    """Получение данных текущего пользователя"""
+    try:
+        user = request.user
+        
+        # Сериализуем данные пользователя
+        serializer = UserDataSerializer(user)
+        
+        return Response(serializer.data, status=status.HTTP_200_OK)
+        
+    except Exception as err:
+        return Response(
+            {'message': str(err)},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def change_user_data(request):
+    """Изменение данных профиля пользователя"""
+    try:
+        user = request.user
+        
+        # Создаем сериализатор с данными из запроса
+        serializer = ChangeUserDataSerializer(
+            data=request.data,
+            context={'user': user}
+        )
+        
+        if serializer.is_valid():
+            # Обновляем данные пользователя
+            serializer.update(user, serializer.validated_data)
+            
+            return Response(
+                {"message": "Данные изменены"},
+                status=status.HTTP_200_OK
+            )
+        
+        first_error = next(iter(serializer.errors.values()))[0]
+        return Response(
+            {"message": first_error},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+        
+    except Exception as err:
+        return Response(
+            {"message": str(err)},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def change_password(request):
+    """Изменение пароля пользователя"""
+    try:
+        user = request.user
+        
+        serializer = ChangePasswordSerializer(
+            data=request.data,
+            context={'user': user}
+        )
+        
+        if serializer.is_valid():
+            # Сохраняем новый пароль
+            serializer.save()
+            
+            return Response(
+                {"message": "Пароль изменен"},
+                status=status.HTTP_200_OK
+            )
+        
+        # Возвращаем первую ошибку валидации
+        first_error = next(iter(serializer.errors.values()))[0]
+        return Response(
+            {"message": first_error},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+        
+    except Exception as err:
+        return Response(
+            {"message": str(err)},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )

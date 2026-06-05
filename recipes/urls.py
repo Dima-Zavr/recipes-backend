@@ -5,5 +5,10 @@ urlpatterns = [
     path('auth/register/', views.register, name='register'),
     path('auth/login/', views.login, name='login'),
     path('auth/update_token/', views.update_token, name='update_token'),
+    path('auth/get_data/', views.get_user_data, name='get_user_data'),
+    path('auth/change_data/', views.change_user_data, name='change_user_data'),
+    path('auth/change_password/', views.change_password, name='change_password'),
+
     path('recipes/card_recipes/<str:type_recipes>/', views.card_recipes, name='card_recipes'),
+    path('recipes/inf_recipe/<str:recipe_id>/', views.inf_recipe, name='inf_recipe'),
 ]

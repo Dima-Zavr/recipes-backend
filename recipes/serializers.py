@@ -99,7 +99,7 @@ class RecipeCardSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Recipe
-        fields = ['id', 'name', 'photos', 'cooking_time', 'calories', 'like']
+        fields = ['id', 'name', 'photos', 'cook_time', 'calories', 'like']
     
     def get_photos(self, obj):
         """Возвращает список URL всех фотографий рецепта"""
@@ -113,26 +113,63 @@ class RecipeCardSerializer(serializers.ModelSerializer):
         return False
 
 
-# =============================================
-# Recipe detail serializer (полная информация)
-# =============================================
-class RecipeDetailSerializer(serializers.ModelSerializer):
+# ==================================================
+# Recipe information serializer (полная информация)
+# ==================================================
+class RecipeInfSerializer(serializers.ModelSerializer):
     """Для детальной страницы рецепта (полная информация)"""
-    photos = PhotoSerializer(many=True, read_only=True)
-    ingredients = IngredientSerializer(many=True, read_only=True)
-    equipment = EquipmentSerializer(many=True, read_only=True)
-    author = serializers.StringRelatedField()
-    like = serializers.SerializerMethodField()
+    photos = serializers.SerializerMethodField()
+    ingredients = serializers.SerializerMethodField()
+    equipments = serializers.SerializerMethodField()
+    dishtypes = serializers.SerializerMethodField()
+    liked_by_count = serializers.IntegerField(source='liked_by.count', read_only=True)
+    is_liked = serializers.SerializerMethodField()
+    is_my_recipe = serializers.SerializerMethodField()
+    cook_steps = serializers.SerializerMethodField()
     
     class Meta:
         model = Recipe
-        fields = '__all__'
+        fields = [
+            'id', 'name', 'description', 'liked_by_count',
+            'photos', 'cook_time', 'calories',
+            'ingredients', 'equipments', 'cook_steps',
+            'dishtypes', 'is_liked', "is_my_recipe"
+            
+        ]
     
-    def get_like(self, obj):
+    def get_is_liked(self, obj):
         request = self.context.get('request')
         if request and request.user.is_authenticated:
             return request.user.liked_recipes.filter(id=obj.id).exists()
         return False
+    
+    def get_is_my_recipe(self, obj):
+        """Проверяет, является ли текущий пользователь автором рецепта"""
+        request = self.context.get('request')
+        if request and request.user.is_authenticated:
+            # Сравниваем ID автора рецепта с ID текущего пользователя
+            return obj.author.id == request.user.id
+
+    
+    def get_photos(self, obj):
+        return [photo.image_url for photo in obj.photos.all()]
+    
+    def get_ingredients(self, obj):
+        return [ingredient.name for ingredient in obj.ingredients.all()]
+    
+    def get_equipments(self, obj):
+        return [equipment.name for equipment in obj.equipments.all()]
+    
+    def get_dishtypes(self, obj):
+        return [dishtype.name for dishtype in obj.dishtypes.all()]
+    
+    def get_cook_steps(self, obj):
+        """Преобразует строку с разделителем \n в массив шагов"""
+        if obj.cook_steps:
+            # Разделяем по \n и удаляем пустые строки
+            steps = [step.strip() for step in obj.cook_steps.split('\n') if step.strip()]
+            return steps
+        return []
 
 
 # =========================
@@ -160,11 +197,11 @@ class RecipeCreateUpdateSerializer(serializers.ModelSerializer):
         model = Recipe
         fields = [
             'name',
-            'cooking_time',
+            'cook_time',
             'calories',
             'dish_types',
             'state',
-            'cooking_steps',
+            'cook_steps',
             'ingredients',
             'equipments'
         ]

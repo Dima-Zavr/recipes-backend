@@ -93,3 +93,90 @@ class UpdateTokenSerializer(serializers.Serializer):
             raise serializers.ValidationError("Refresh token отсутствует")
         
         return attrs
+
+
+class UserDataSerializer(serializers.ModelSerializer):
+    """Сериализатор для данных пользователя (без sensitive данных)"""
+    created_recipes_count = serializers.SerializerMethodField()
+    liked_recipes_count = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = User
+        fields = [
+            'id', 'email', 'first_name', 'last_name',
+            'created_at', 'created_recipes_count', 'liked_recipes_count'
+        ]
+    
+    def get_created_recipes_count(self, obj):
+        """Количество рецептов, созданных пользователем"""
+        return obj.recipes.count()  # related_name='recipes' из модели Recipe
+    
+    def get_liked_recipes_count(self, obj):
+        """Количество рецептов, которые пользователь лайкнул"""
+        return obj.liked_recipes.count()
+
+
+class ChangeUserDataSerializer(serializers.Serializer):
+    firstname = serializers.CharField(max_length=150, required=False)
+    lastname = serializers.CharField(max_length=150, required=False)
+    email = serializers.EmailField(validators=[EmailValidator()], required=False)
+    
+    def validate_email(self, value):
+        """Проверяет, не занят ли email другим пользователем"""
+        user = self.context.get('user')
+        
+        # Проверяем, существует ли пользователь с таким email
+        if User.objects.filter(email=value).exclude(id=user.id).exists():
+            raise serializers.ValidationError("Email уже используется")
+        
+        return value
+    
+    def validate(self, attrs):
+        """Дополнительная валидация"""
+        # Можно добавить проверки, если нужно
+        return attrs
+    
+    def update(self, instance, validated_data):
+        """Обновляет данные пользователя"""
+        # Обновляем только те поля, которые были переданы
+        if 'firstname' in validated_data:
+            instance.first_name = validated_data['firstname']
+        
+        if 'lastname' in validated_data:
+            instance.last_name = validated_data['lastname']
+        
+        if 'email' in validated_data:
+            instance.email = validated_data['email']
+            # Также обновляем username, если он равен email (как в вашей системе)
+            if instance.username == instance.email:
+                instance.username = validated_data['email']
+        
+        instance.save()
+        return instance
+    
+class ChangePasswordSerializer(serializers.Serializer):
+    old_password = serializers.CharField(write_only=True, required=True)
+    new_password = serializers.CharField(write_only=True, required=True, validators=[validate_password])
+    
+    def validate_old_password(self, value):
+        """Проверяет, правильный ли старый пароль"""
+        user = self.context.get('user')
+        if not user.check_password(value):
+            raise serializers.ValidationError("Неверный пароль")
+        return value
+    
+    def validate(self, attrs):
+        """Дополнительная валидация"""
+        # Можно добавить проверку, что новый пароль не совпадает со старым
+        if attrs['old_password'] == attrs['new_password']:
+            raise serializers.ValidationError(
+                {"new_password": "Новый пароль должен отличаться от старого"}
+            )
+        return attrs
+    
+    def save(self, **kwargs):
+        """Сохраняет новый пароль"""
+        user = self.context.get('user')
+        user.set_password(self.validated_data['new_password'])
+        user.save()
+        return user
