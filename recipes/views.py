@@ -7,7 +7,7 @@ from django.db.models import Min, Max, Q
 from django.core.cache import cache
 from django.shortcuts import get_object_or_404
 from .models import Recipe, User, DishType
-from .serializers import RecipeCardSerializer, RecipeInfSerializer
+from .serializers import RecipeCardSerializer, RecipeInfSerializer, RecipeCreateSerializer, RecipeUpdateSerializer
 from django.contrib.auth import get_user_model
 from .auth_serializers import RegisterSerializer, LoginSerializer, UpdateTokenSerializer, UserDataSerializer, ChangeUserDataSerializer, ChangePasswordSerializer
 from .jwt_utils import verify_refresh_token, generate_access_token, generate_refresh_token
@@ -260,6 +260,137 @@ def like_recipe(request, recipe_id):
             {"message": "Рецепт не найден"},
             status=status.HTTP_404_NOT_FOUND
         )
+    except Exception as error:
+        return Response(
+            {"message": str(error)},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def create_recipe(request):
+    """Создание нового рецепта"""
+    try:
+        serializer = RecipeCreateSerializer(
+            data=request.data,
+            context={'request': request}
+        )
+        
+        if serializer.is_valid():
+            recipe = serializer.save()
+            
+            return Response({
+                "message": "Рецепт успешно создан",
+                "recipe_id": recipe.id,
+                "recipe": {
+                    "id": recipe.id,
+                    "name": recipe.name,
+                    "state": recipe.state
+                }
+            }, status=status.HTTP_201_CREATED)
+        
+        # Возвращаем первую ошибку
+        first_error = next(iter(serializer.errors.values()))[0]
+        return Response(
+            {"message": first_error},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+        
+    except Exception as error:
+        return Response(
+            {"message": str(error)},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+
+
+@api_view(['PUT', 'PATCH'])
+@permission_classes([IsAuthenticated])
+def update_recipe(request, recipe_id):
+    """Обновление рецепта"""
+    try:
+        # Проверяем существование рецепта
+        try:
+            recipe = Recipe.objects.get(id=recipe_id)
+        except Recipe.DoesNotExist:
+            return Response(
+                {"message": "Рецепт не найден"},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        
+        # Проверяем права доступа (только автор может редактировать)
+        if recipe.author != request.user:
+            return Response(
+                {"message": "У вас нет прав на редактирование этого рецепта"},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        # Частичное или полное обновление
+        partial = request.method == 'PATCH'
+        serializer = RecipeUpdateSerializer(
+            recipe,
+            data=request.data,
+            partial=partial,
+            context={'request': request}
+        )
+        
+        if serializer.is_valid():
+            updated_recipe = serializer.save()
+            
+            return Response({
+                "message": "Рецепт успешно обновлен",
+                "recipe_id": updated_recipe.id,
+                "recipe": {
+                    "id": updated_recipe.id,
+                    "name": updated_recipe.name,
+                    "state": updated_recipe.state
+                }
+            }, status=status.HTTP_200_OK)
+        
+        # Возвращаем первую ошибку
+        first_error = next(iter(serializer.errors.values()))[0]
+        return Response(
+            {"message": first_error},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+        
+    except Exception as error:
+        return Response(
+            {"message": str(error)},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+
+@api_view(['DELETE'])
+@permission_classes([IsAuthenticated])
+def delete_recipe(request, recipe_id):
+    """Удаление рецепта (или изменение статуса на archived)"""
+    try:
+        # Проверяем существование рецепта
+        try:
+            recipe = Recipe.objects.get(id=recipe_id)
+        except Recipe.DoesNotExist:
+            return Response(
+                {"message": "Рецепт не найден"},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        
+        # Проверяем права доступа (только автор может удалить)
+        if recipe.author != request.user:
+            return Response(
+                {"message": "У вас нет прав на удаление этого рецепта"},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        
+        # Меняем статус на archived
+        recipe.state = 'archived'
+        recipe.save()
+        
+        return Response(
+            {"message": "Рецепт успешно удален"},
+            status=status.HTTP_200_OK
+        )
+        
     except Exception as error:
         return Response(
             {"message": str(error)},

@@ -6,10 +6,10 @@ from django.contrib.auth import get_user_model
 User = get_user_model()
 
 def generate_access_token(user_id):
-    """Генерация access token (срок жизни: 2 минуты)"""
+    """Генерация access token (срок жизни: 10 минуты)"""
     payload = {
         'id': user_id,
-        'exp': datetime.utcnow() + timedelta(minutes=2),
+        'exp': datetime.utcnow() + timedelta(minutes=10),
         'iat': datetime.utcnow(),
         'type': 'access'
     }

@@ -11,86 +11,6 @@ from .models import (
 )
 
 
-# =========================
-# User
-# =========================
-class UserSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = User
-        fields = ['id', 'username', 'email']
-
-
-# =========================
-# Ingredient
-# =========================
-class IngredientSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Ingredient
-        fields = ['id', 'name']
-
-
-# =========================
-# Equipment
-# =========================
-class EquipmentSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Equipment
-        fields = ['id', 'name']
-
-# =========================
-# DishType
-# =========================
-class DishTypeSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = DishType
-        fields = ['id', 'name']
-
-
-# =========================
-# Photo
-# =========================
-class PhotoSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Photo
-        fields = ['id', 'image_url']
-
-
-# =========================
-# Comment
-# =========================
-class CommentSerializer(serializers.ModelSerializer):
-    user = UserSerializer(read_only=True)
-
-    class Meta:
-        model = Comment
-        fields = [
-            'id',
-            'user',
-            'rating',
-            'content',
-            'created_at'
-        ]
-
-
-# =========================
-# Admin Comment
-# =========================
-class AdminCommentSerializer(serializers.ModelSerializer):
-    admin = UserSerializer(read_only=True)
-
-    class Meta:
-        model = AdminComment
-        fields = [
-            'id',
-            'admin',
-            'content',
-            'created_at'
-        ]
-
-
-# ===============================================
-# Recipe card serializer (для карточек рецептов)
-# ===============================================
 class RecipeCardSerializer(serializers.ModelSerializer):
     """Сериализатор для карточек рецептов"""
     photos = serializers.SerializerMethodField()
@@ -112,9 +32,6 @@ class RecipeCardSerializer(serializers.ModelSerializer):
         return False
 
 
-# ==================================================
-# Recipe information serializer (полная информация)
-# ==================================================
 class RecipeInfSerializer(serializers.ModelSerializer):
     """Для детальной страницы рецепта (полная информация)"""
     photos = serializers.SerializerMethodField()
@@ -124,7 +41,6 @@ class RecipeInfSerializer(serializers.ModelSerializer):
     liked_by_count = serializers.IntegerField(source='liked_by.count', read_only=True)
     like = serializers.SerializerMethodField()
     is_my_recipe = serializers.SerializerMethodField()
-    cook_steps = serializers.SerializerMethodField()
     
     class Meta:
         model = Recipe
@@ -161,80 +77,147 @@ class RecipeInfSerializer(serializers.ModelSerializer):
     
     def get_dishtypes(self, obj):
         return [dishtype.name for dishtype in obj.dishtypes.all()]
+
+
+class RecipeCreateSerializer(serializers.ModelSerializer):
+    """Сериализатор для создания рецепта"""
+    ingredients = serializers.ListField(
+        child=serializers.CharField(),
+        write_only=True,
+        required=False
+    )
+    equipments = serializers.ListField(
+        child=serializers.CharField(),
+        write_only=True,
+        required=False
+    )
+    dishtypes = serializers.ListField(
+        child=serializers.CharField(),
+        write_only=True,
+        required=False
+    )
+    photos = serializers.ListField(
+        child=serializers.URLField(),
+        write_only=True,
+        required=False
+    )
     
-    def get_cook_steps(self, obj):
-        """Преобразует строку с разделителем \n в массив шагов"""
-        if obj.cook_steps:
-            # Разделяем по \n и удаляем пустые строки
-            steps = [step.strip() for step in obj.cook_steps.split('\n') if step.strip()]
-            return steps
-        return []
-
-
-# =========================
-# Recipe create/update
-# =========================
-class RecipeCreateUpdateSerializer(serializers.ModelSerializer):
-    ingredients = serializers.PrimaryKeyRelatedField(
-        queryset=Ingredient.objects.all(),
-        many=True
-    )
-
-    equipments = serializers.PrimaryKeyRelatedField(
-        queryset=Equipment.objects.all(),
-        many=True,
-        required=False
-    )
-
-    dish_types = serializers.PrimaryKeyRelatedField(
-        queryset=DishType.objects.all(),
-        many=True,
-        required=False
-    )
-
     class Meta:
         model = Recipe
         fields = [
-            'name',
-            'cook_time',
-            'calories',
-            'dish_types',
-            'state',
-            'cook_steps',
-            'ingredients',
-            'equipments'
+            'name', 'description', 'cook_time', 'calories',
+            'cook_steps', 'state', 'ingredients', 'equipments',
+            'dishtypes', 'photos'
         ]
-
+    
     def create(self, validated_data):
-        ingredients = validated_data.pop('ingredients')
-        equipments = validated_data.pop('equipments', [])
-        dish_types = validated_data.pop('dish_types', [])
-
-        recipe = Recipe.objects.create(**validated_data)
-
-        recipe.ingredients.set(ingredients)
-        recipe.equipments.set(equipments)
-        recipe.dish_types.set(dish_types)
-
+        # Извлекаем связанные данные
+        ingredients_data = validated_data.pop('ingredients', [])
+        equipments_data = validated_data.pop('equipments', [])
+        dishtypes_data = validated_data.pop('dishtypes', [])
+        photos_data = validated_data.pop('photos', [])
+        
+        # Создаем рецепт
+        request = self.context.get('request')
+        recipe = Recipe.objects.create(
+            author=request.user,
+            **validated_data
+        )
+        
+        # Добавляем ингредиенты (создаем если не существуют)
+        for ingredient_name in ingredients_data:
+            ingredient, _ = Ingredient.objects.get_or_create(name=ingredient_name.lower())
+            recipe.ingredients.add(ingredient)
+        
+        # Добавляем оборудование
+        for equipments_name in equipments_data:
+            equip, _ = Equipment.objects.get_or_create(name=equipments_name.lower())
+            recipe.equipments.add(equip)
+        
+        # Добавляем типы блюд
+        for dishtype_name in dishtypes_data:
+            dishtype, _ = DishType.objects.get_or_create(
+                name=dishtype_name.lower(),
+                defaults={'slug': dishtype_name.lower().replace(' ', '-')}
+            )
+            recipe.dishtypes.add(dishtype)
+        
+        # Добавляем фото
+        for photo_url in photos_data:
+            Photo.objects.create(recipe=recipe, image_url=photo_url)
+        
         return recipe
 
+
+class RecipeUpdateSerializer(serializers.ModelSerializer):
+    """Сериализатор для обновления рецепта"""
+    ingredients = serializers.ListField(
+        child=serializers.CharField(),
+        write_only=True,
+        required=False
+    )
+    equipments = serializers.ListField(
+        child=serializers.CharField(),
+        write_only=True,
+        required=False
+    )
+    dishtypes = serializers.ListField(
+        child=serializers.CharField(),
+        write_only=True,
+        required=False
+    )
+    photos = serializers.ListField(
+        child=serializers.URLField(),
+        write_only=True,
+        required=False
+    )
+    
+    class Meta:
+        model = Recipe
+        fields = [
+            'name', 'description', 'cook_time', 'calories',
+            'cook_steps', 'state', 'ingredients', 'equipments',
+            'dishtypes', 'photos'
+        ]
+    
     def update(self, instance, validated_data):
-        ingredients = validated_data.pop('ingredients', None)
-        equipments = validated_data.pop('equipments', None)
-        dish_types = validated_data.pop('dish_types', None)
-
-        for attr, value in validated_data.items():
-            setattr(instance, attr, value)
-
+        # Обновляем основные поля
+        instance.name = validated_data.get('name', instance.name)
+        instance.description = validated_data.get('description', instance.description)
+        instance.cook_time = validated_data.get('cook_time', instance.cook_time)
+        instance.calories = validated_data.get('calories', instance.calories)
+        instance.cook_steps = validated_data.get('cook_steps', instance.cook_steps)
+        instance.state = validated_data.get('state', instance.state)
+    
+        # Обновляем ингредиенты
+        if 'ingredients' in validated_data:
+            instance.ingredients.clear()
+            for ingredient_name in validated_data['ingredients']:
+                ingredient, _ = Ingredient.objects.get_or_create(name=ingredient_name.lower())
+                instance.ingredients.add(ingredient)
+        
+        # Обновляем оборудование
+        if 'equipments' in validated_data:
+            instance.equipments.clear()
+            for equipments_name in validated_data['equipments']:
+                equip, _ = Equipment.objects.get_or_create(name=equipments_name.lower())
+                instance.equipments.add(equip)
+        
+        # Обновляем типы блюд
+        if 'dishtypes' in validated_data:
+            instance.dishtypes.clear()
+            for dishtype_name in validated_data['dishtypes']:
+                dishtype, _ = DishType.objects.get_or_create(
+                    name=dishtype_name.lower(),
+                    defaults={'slug': dishtype_name.lower().replace(' ', '-')}
+                )
+                instance.dishtypes.add(dishtype)
+        
+        # Обновляем фото
+        if 'photos' in validated_data:
+            instance.photos.all().delete()  # Удаляем старые фото
+            for photo_url in validated_data['photos']:
+                Photo.objects.create(recipe=instance, image_url=photo_url)
+        
         instance.save()
-
-        if ingredients is not None:
-            instance.ingredients.set(ingredients)
-
-        if equipments is not None:
-            instance.equipment.set(equipments)
-
-        if dish_types is not None:
-            instance.dish_types.set(dish_types)
-
         return instance

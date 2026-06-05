@@ -78,7 +78,7 @@ class Recipe(models.Model):
         default='draft'
     )
 
-    cook_steps = models.TextField()
+    cook_steps = models.JSONField(default=list, blank=True, null=True)
 
     ingredients = models.ManyToManyField(
         Ingredient,

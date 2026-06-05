@@ -12,4 +12,7 @@ urlpatterns = [
     path('recipes/card_recipes/<str:type_recipes>/', views.card_recipes, name='card_recipes'),
     path('recipes/inf_recipe/<str:recipe_id>/', views.inf_recipe, name='inf_recipe'),
     path('recipes/like_recipe/<int:recipe_id>/', views.like_recipe, name='like_recipe'),
+    path('recipes/create_recipe/', views.create_recipe, name='create_recipe'),
+    path('recipes/update_recipe/<int:recipe_id>/', views.update_recipe, name='update_recipe'),
+    path('recipes/delete_recipe/<int:recipe_id>/', views.delete_recipe, name='delete_recipe'),
 ]
