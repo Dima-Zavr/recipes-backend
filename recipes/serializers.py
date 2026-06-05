@@ -122,7 +122,7 @@ class RecipeInfSerializer(serializers.ModelSerializer):
     equipments = serializers.SerializerMethodField()
     dishtypes = serializers.SerializerMethodField()
     liked_by_count = serializers.IntegerField(source='liked_by.count', read_only=True)
-    is_liked = serializers.SerializerMethodField()
+    like = serializers.SerializerMethodField()
     is_my_recipe = serializers.SerializerMethodField()
     cook_steps = serializers.SerializerMethodField()
     
@@ -132,11 +132,11 @@ class RecipeInfSerializer(serializers.ModelSerializer):
             'id', 'name', 'description', 'liked_by_count',
             'photos', 'cook_time', 'calories',
             'ingredients', 'equipments', 'cook_steps',
-            'dishtypes', 'is_liked', "is_my_recipe"
+            'dishtypes', 'like', "is_my_recipe"
             
         ]
     
-    def get_is_liked(self, obj):
+    def get_like(self, obj):
         request = self.context.get('request')
         if request and request.user.is_authenticated:
             return request.user.liked_recipes.filter(id=obj.id).exists()

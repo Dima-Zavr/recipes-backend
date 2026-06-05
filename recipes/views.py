@@ -230,6 +230,44 @@ def inf_recipe(request, recipe_id):
 
 
 @api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def like_recipe(request, recipe_id):
+    """Добавление или удаление рецепта в избранное (лайк)"""
+    try:
+        user = request.user
+        recipe = get_object_or_404(Recipe, id=recipe_id)
+        
+        # Проверяем, есть ли рецепт уже в избранном
+        if user.liked_recipes.filter(id=recipe_id).exists():
+            # Если рецепт уже в избранном, удаляем его
+            user.liked_recipes.remove(recipe)
+            is_liked = False
+            message = "Рецепт удалён из избранного"
+        else:
+            # Если рецепта нет в избранном, добавляем его
+            user.liked_recipes.add(recipe)
+            is_liked = True
+            message = "Рецепт добавлен в избранное"
+        
+        return Response({
+            "message": message,
+            "is_liked": is_liked,
+            "likes_count": recipe.liked_by.count()  # Возвращаем обновленное количество лайков
+        }, status=status.HTTP_200_OK)
+        
+    except Recipe.DoesNotExist:
+        return Response(
+            {"message": "Рецепт не найден"},
+            status=status.HTTP_404_NOT_FOUND
+        )
+    except Exception as error:
+        return Response(
+            {"message": str(error)},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+
+
+@api_view(['POST'])
 @permission_classes([AllowAny])
 def register(request):
     """Регистрация нового пользователя"""

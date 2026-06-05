@@ -11,4 +11,5 @@ urlpatterns = [
 
     path('recipes/card_recipes/<str:type_recipes>/', views.card_recipes, name='card_recipes'),
     path('recipes/inf_recipe/<str:recipe_id>/', views.inf_recipe, name='inf_recipe'),
+    path('recipes/like_recipe/<int:recipe_id>/', views.like_recipe, name='like_recipe'),
 ]
