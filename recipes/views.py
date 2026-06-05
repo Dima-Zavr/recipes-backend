@@ -1,10 +1,10 @@
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny, IsAuthenticated, IsAuthenticatedOrReadOnly
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.pagination import PageNumberPagination
-from django.views.decorators.csrf import csrf_exempt
-from django.db.models import Q
+from django.db.models import Min, Max, Q
+from django.core.cache import cache
 from django.shortcuts import get_object_or_404
 from .models import Recipe, User, DishType
 from .serializers import RecipeCardSerializer, RecipeInfSerializer
@@ -21,10 +21,46 @@ class CustomPagination(PageNumberPagination):
     page_size_query_param = 'limit'
     max_page_size = 100
 
+
+def get_filter_data(filters_for_calc):
+    """Получение данных для фильтров с кэшированием"""
+    # Создаем ключ кэша на основе фильтров
+    cache_key = f"filter_data_{hash(str(filters_for_calc))}"
+    
+    # Пытаемся получить данные из кэша
+    cached_data = cache.get(cache_key)
+    if cached_data:
+        return cached_data
+    
+    # Если нет в кэше, вычисляем
+    aggregated_data = Recipe.objects.filter(filters_for_calc).aggregate(
+        times_min=Min('cook_time'),
+        times_max=Max('cook_time'),
+        cals_min=Min('calories'),
+        cals_max=Max('calories')
+    )
+    
+    # Получаем все типы блюд из модели DishType (все доступные типы)
+    # Преобразуем в список названий
+    all_dish_types = list(DishType.objects.values_list('name', flat=True).order_by('name'))
+    
+    filter_data = {
+        "times_min": aggregated_data['times_min'] if aggregated_data['times_min'] is not None else 0,
+        "times_max": aggregated_data['times_max'] if aggregated_data['times_max'] is not None else 0,
+        "cals_min": aggregated_data['cals_min'] if aggregated_data['cals_min'] is not None else 0,
+        "cals_max": aggregated_data['cals_max'] if aggregated_data['cals_max'] is not None else 0,
+        "types": all_dish_types  # Все типы из модели DishType
+    }
+    
+    # Сохраняем в кэш на 5 минут (300 секунд)
+    cache.set(cache_key, filter_data, 300)
+    
+    return filter_data
+
+
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def card_recipes(request, type_recipes):
-    """Эндпоинт для получения карточек рецептов"""
     try:
         # Получаем параметры из query string
         search = request.query_params.get('search', '')
@@ -47,12 +83,12 @@ def card_recipes(request, type_recipes):
         # Вычисление количества рецептов для пропуска
         skip = (page - 1) * limit
 
-        # Создание фильтра
-        filters = Q()
+        # Создание фильтра для основного запроса (с учетом фильтров пользователя)
+        main_filters = Q()
 
         # Поиск по имени
         if search:
-            filters &= Q(name__icontains=search)
+            main_filters &= Q(name__icontains=search)
 
         # Фильтр по времени приготовления
         if times_min or times_max:
@@ -61,7 +97,7 @@ def card_recipes(request, type_recipes):
                 time_filter['cook_time__gte'] = int(times_min)
             if times_max:
                 time_filter['cook_time__lte'] = int(times_max)
-            filters &= Q(**time_filter)
+            main_filters &= Q(**time_filter)
 
         # Фильтр по калориям
         if cals_min or cals_max:
@@ -70,33 +106,55 @@ def card_recipes(request, type_recipes):
                 cal_filter['calories__gte'] = int(cals_min)
             if cals_max:
                 cal_filter['calories__lte'] = int(cals_max)
-            filters &= Q(**cal_filter)
+            main_filters &= Q(**cal_filter)
 
         # Фильтр по типам блюд
         if types and len(types) > 0:
-            filters &= Q(dish_types__slug__in=types)
+            main_filters &= Q(dishtypes__name__in=types)
 
         # Дополнительные фильтры в зависимости от типа рецептов
         if type_recipes == "myRecipes":
-            # Рецепты текущего пользователя
             if not request.user.is_authenticated:
                 return Response(
                     {"message": "Вы не авторизованы"},
                     status=status.HTTP_401_UNAUTHORIZED
                 )
-            filters &= Q(author=request.user)
+            main_filters &= Q(author=request.user)
 
         elif type_recipes == "likeRecipes":
-            # Рецепты, которые пользователь добавил в избранное
             if not request.user.is_authenticated:
                 return Response(
                     {"message": "Вы не авторизованы"},
                     status=status.HTTP_401_UNAUTHORIZED
                 )
-            # Получаем рецепты, которые пользователь лайкнул
             liked_recipes = request.user.liked_recipes.all()
-            filters &= Q(id__in=liked_recipes)
+            main_filters &= Q(id__in=liked_recipes)
 
+        # ========== РАСЧЕТ ФИЛЬТРОВ ==========
+        # Создаем фильтр для расчета доступных значений фильтров
+        # БЕЗ учета временных и калорийных фильтров, НО с учетом поиска и типов
+        filters_for_calc = Q()
+        
+        # Учитываем поиск
+        if search:
+            filters_for_calc &= Q(name__icontains=search)
+        
+        # Учитываем выбранные типы блюд (если есть)
+        if types and len(types) > 0:
+            filters_for_calc &= Q(dishtypes__name__in=types)
+        
+        # Учитываем тип рецептов (myRecipes/likeRecipes)
+        if type_recipes == "myRecipes" and request.user.is_authenticated:
+            filters_for_calc &= Q(author=request.user)
+        elif type_recipes == "likeRecipes" and request.user.is_authenticated:
+            liked_recipes = request.user.liked_recipes.all()
+            filters_for_calc &= Q(id__in=liked_recipes)
+        
+        # Получаем данные для фильтров (мин/макс значения из отфильтрованных рецептов)
+        # И все типы блюд из модели DishType
+        filter_data = get_filter_data(filters_for_calc)
+        
+        # ========== ОСНОВНОЙ ЗАПРОС С ПАГИНАЦИЕЙ ==========
         # Создание сортировки
         order_by = []
         if sort == "asc_cook_time":
@@ -111,7 +169,7 @@ def card_recipes(request, type_recipes):
             order_by.append('-created_at')  # По умолчанию: новые сначала
 
         # Запрос рецептов из базы данных с пагинацией
-        recipes = Recipe.objects.filter(filters)
+        recipes = Recipe.objects.filter(main_filters)
         
         # Применяем сортировку
         if order_by:
@@ -123,15 +181,8 @@ def card_recipes(request, type_recipes):
         # Применяем пагинацию
         recipes = recipes[skip:skip + limit]
         
-        # Сериализуем рецепты с контекстом для получения лайков
+        # Сериализуем рецепты
         serializer = RecipeCardSerializer(recipes, many=True, context={'request': request})
-        
-        # Формирование данных для фильтров (опционально)
-        filter_data = {}
-        # Здесь можно добавить логику для получения доступных фильтров
-        # Например, список всех типов блюд
-        dish_types = DishType.objects.all().values('name')
-        filter_data['types'] = list(dish_types)
         
         # Доступные опции сортировки
         sort_options = [
@@ -147,7 +198,7 @@ def card_recipes(request, type_recipes):
             "recipes": serializer.data,
             "meta": {
                 "totalRecipes": total_recipes,
-                "totalPages": (total_recipes + limit - 1) // limit,  # ceil division
+                "totalPages": (total_recipes + limit - 1) // limit,
                 "currentPage": page,
                 "filters": filter_data,
                 "sort": sort_options
@@ -270,6 +321,7 @@ def update_token(request):
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
+
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def get_user_data(request):
@@ -357,3 +409,5 @@ def change_password(request):
             {"message": str(err)},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
+
+
