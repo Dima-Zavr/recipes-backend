@@ -225,7 +225,7 @@ def inf_recipe(request, recipe_id):
     except Exception as error:
         return Response(
             {"message": str(error)},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            status=status.HTTP_404_NOT_FOUND
         )
 
 
@@ -252,7 +252,7 @@ def like_recipe(request, recipe_id):
         return Response({
             "message": message,
             "is_liked": is_liked,
-            "likes_count": recipe.liked_by.count()  # Возвращаем обновленное количество лайков
+            "likes_count": recipe.liked_by.count()
         }, status=status.HTTP_200_OK)
         
     except Recipe.DoesNotExist:
@@ -360,6 +360,7 @@ def update_recipe(request, recipe_id):
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
+
 @api_view(['DELETE'])
 @permission_classes([IsAuthenticated])
 def delete_recipe(request, recipe_id):
@@ -380,7 +381,6 @@ def delete_recipe(request, recipe_id):
                 {"message": "У вас нет прав на удаление этого рецепта"},
                 status=status.HTTP_403_FORBIDDEN
             )
-
         
         # Меняем статус на archived
         recipe.state = 'archived'
@@ -409,7 +409,7 @@ def register(request):
             'accessToken': result['access_token'],
             'refreshToken': result['refresh_token']
         }, status=status.HTTP_200_OK)
-    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    return Response({"message": str(serializer.errors)}, status=status.HTTP_400_BAD_REQUEST)
 
 
 @api_view(['POST'])

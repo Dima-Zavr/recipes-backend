@@ -24,8 +24,6 @@ class RegisterSerializer(serializers.Serializer):
         lastname = validated_data.get('lastname')
         email = validated_data.get('email')
         password = validated_data.get('password')
-        
-        # Создаем username из email (как обсуждали ранее)
         username = email
         
         # Создаем пользователя (create_user автоматически хэширует пароль)
