@@ -56,6 +56,7 @@ INSTALLED_APPS = [
     'rest_framework',
     'corsheaders',
     'rest_framework.authtoken',  # Для токенов аутентификации
+    'debug_toolbar',
     'recipes',
 ]
 
@@ -68,6 +69,7 @@ REST_FRAMEWORK = {
 
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
+    'debug_toolbar.middleware.DebugToolbarMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -82,6 +84,11 @@ MIDDLEWARE = [
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
+]
+
+INTERNAL_IPS = [
+    '127.0.0.1',
+    'localhost',
 ]
 
 # Разрешенные методы
@@ -165,6 +172,22 @@ if 'test' in sys.argv:
         'NAME': ':memory:',
     }
 
+# Для отслеживания запросов к БД
+LOGGING = {
+    'version': 1,
+    'handlers': {
+        'console': {
+            'class': 'logging.StreamHandler',
+        },
+    },
+    'loggers': {
+        'django.db.backends': {
+            'level': 'DEBUG',
+            'handlers': ['console'],
+        },
+    },
+}
+
 
 # Password validation
 # https://docs.djangoproject.com/en/6.0/ref/settings/#auth-password-validators
@@ -211,10 +234,27 @@ CACHES = {
     }
 }
 
-# Для production можно использовать Redis:
-# CACHES = {
-#     'default': {
-#         'BACKEND': 'django.core.cache.backends.redis.RedisCache',
-#         'LOCATION': 'redis://127.0.0.1:6379/1',
-#     }
-# }
+# Для production используется Redis:
+CACHES = {
+    'default': {
+        'BACKEND': 'django_redis.cache.RedisCache',
+        'LOCATION': 'redis://127.0.0.1:6379/1',
+        'OPTIONS': {
+            'CLIENT_CLASS': 'django_redis.client.DefaultClient',
+            # 'PARSER_CLASS': 'redis.connection.HiredisParser',
+            # 'CONNECTION_POOL_CLASS': 'redis.BlockingConnectionPool',
+            # 'CONNECTION_POOL_CLASS_KWARGS': {
+            #     'max_connections': 50,
+            #     'timeout': 20,
+            # },
+            # 'MAX_CONNECTIONS': 1000,
+            # 'PICKLE_VERSION': -1,
+        },
+        'KEY_PREFIX': 'recipes_api',
+        'TIMEOUT': 300,  # Время жизни кэша по умолчанию: 5 минут
+    }
+}
+
+# Настройка для кэширования представлений
+CACHE_MIDDLEWARE_SECONDS = 300
+CACHE_MIDDLEWARE_KEY_PREFIX = 'recipes_cache'

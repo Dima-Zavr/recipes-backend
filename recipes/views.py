@@ -11,6 +11,8 @@ from .serializers import RecipeCardSerializer, RecipeInfSerializer, RecipeCreate
 from django.contrib.auth import get_user_model
 from .auth_serializers import RegisterSerializer, LoginSerializer, UpdateTokenSerializer, UserDataSerializer, ChangeUserDataSerializer, ChangePasswordSerializer
 from .jwt_utils import verify_refresh_token, generate_access_token, generate_refresh_token
+from django.views.decorators.cache import cache_page
+from django.views.decorators.vary import vary_on_headers
 
 User = get_user_model()
 
@@ -60,8 +62,19 @@ def get_filter_data(filters_for_calc):
 
 @api_view(['GET'])
 @permission_classes([AllowAny])
+@cache_page(60 * 5)  # Кэшируем ответ на 5 минут
+@vary_on_headers('Authorization')  # Разные кэши для авторизованных и неавторизованных
 def card_recipes(request, type_recipes):
     try:
+
+        # Проверяем, авторизован ли пользователь
+        if not request.user.is_authenticated:
+            # Для неавторизованных используем кэширование
+            cache_key = f'card_recipes_{type_recipes}_{hash(request.GET.urlencode())}'
+            cached_response = cache.get(cache_key)
+            if cached_response:
+                return Response(cached_response, status=status.HTTP_200_OK)
+
         # Получаем параметры из query string
         search = request.query_params.get('search', '')
         times_min = request.query_params.get('times[min]')
@@ -204,7 +217,13 @@ def card_recipes(request, type_recipes):
                 "sort": sort_options
             }
         }
-        
+
+
+        # Сохраняем в кэш только для неавторизованных
+        if not request.user.is_authenticated:
+            cache.set(cache_key, response_data, 300)
+
+
         return Response(response_data, status=status.HTTP_200_OK)
         
     except Exception as error:
@@ -216,6 +235,7 @@ def card_recipes(request, type_recipes):
 
 @api_view(['GET'])
 @permission_classes([AllowAny])
+@cache_page(60 * 15)  # Детальные страницы кэшируем дольше — 15 минут
 def inf_recipe(request, recipe_id):
     try:
         recipe = get_object_or_404(Recipe, id=recipe_id)
