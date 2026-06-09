@@ -38,6 +38,18 @@ python manage.py migrate
 python manage.py runserver
 ```
 
+## Модульное и интеграционное тестирование
+
+```
+python manage.py test
+```
+
+## Нагрузочное тестирование API
+
+```
+k6 run loadtest.js --out json=load_testing_result/results.json
+```
+
 Админ панель находится по адресу
 
 <http://127.0.0.1:8000/admin/>
