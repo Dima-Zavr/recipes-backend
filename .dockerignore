@@ -1,0 +1,11 @@
+.git
+.gitignore
+venv
+__pycache__
+*.pyc
+*.pyo
+.env
+db.sqlite3
+load_testing_result
+loadtest.js
+README.md

@@ -41,7 +41,11 @@ JWT_SETTINGS = {
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.getenv('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1,[::1]').split(',')
+    if host.strip()
+]
 
 
 # Application definition
@@ -157,11 +161,15 @@ AUTH_USER_MODEL = 'recipes.User'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.mysql',
-        'NAME': 'recipes_db',
-        'USER': 'recipes_user',
-        'PASSWORD': '1234',
-        'HOST': 'localhost',
-        'PORT': '3306',
+        'NAME': os.getenv('DB_NAME', 'recipes_db'),
+        'USER': os.getenv('DB_USER', 'recipes_user'),
+        'PASSWORD': os.getenv('DB_PASSWORD', '1234'),
+        # В Docker сюда приходит db (имя сервиса), локально — localhost
+        'HOST': os.getenv('DB_HOST', 'localhost'),
+        'PORT': os.getenv('DB_PORT', '3306'),
+        'OPTIONS': {
+            'charset': 'utf8mb4',
+        },
     }
 }
 
@@ -235,25 +243,17 @@ CACHES = {
 }
 
 # Для production используется Redis:
-CACHES = {
-    'default': {
-        'BACKEND': 'django_redis.cache.RedisCache',
-        'LOCATION': 'redis://127.0.0.1:6379/1',
-        'OPTIONS': {
-            'CLIENT_CLASS': 'django_redis.client.DefaultClient',
-            # 'PARSER_CLASS': 'redis.connection.HiredisParser',
-            # 'CONNECTION_POOL_CLASS': 'redis.BlockingConnectionPool',
-            # 'CONNECTION_POOL_CLASS_KWARGS': {
-            #     'max_connections': 50,
-            #     'timeout': 20,
-            # },
-            # 'MAX_CONNECTIONS': 1000,
-            # 'PICKLE_VERSION': -1,
-        },
-        'KEY_PREFIX': 'recipes_api',
-        'TIMEOUT': 300,  # Время жизни кэша по умолчанию: 5 минут
-    }
-}
+# CACHES = {
+#     'default': {
+#         'BACKEND': 'django_redis.cache.RedisCache',
+#         'LOCATION': 'redis://127.0.0.1:6379/1',
+#         'OPTIONS': {
+#             'CLIENT_CLASS': 'django_redis.client.DefaultClient',
+#         },
+#         'KEY_PREFIX': 'recipes_api',
+#         'TIMEOUT': 300,  # Время жизни кэша по умолчанию: 5 минут
+#     }
+# }
 
 # Настройка для кэширования представлений
 CACHE_MIDDLEWARE_SECONDS = 300
