@@ -6,7 +6,7 @@ services:
       MYSQL_DATABASE: ${DB_NAME:-recipes_db}
       MYSQL_USER: ${DB_USER:-recipes_user}
       MYSQL_PASSWORD: ${DB_PASSWORD:-1234}
-      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root}Ы
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root}
     volumes:
       - mysql_data:/var/lib/mysql
     # Наружу отдаём 3307, чтобы не конфликтовать с локальным MySQL на 3306
