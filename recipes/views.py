@@ -468,8 +468,8 @@ def update_token(request):
         payload = verify_refresh_token(refresh_token)
         if not payload:
             return Response(
-                {"message": "Недействительный refresh token"},
-                status=status.HTTP_403_FORBIDDEN
+                {"message": "Refresh token истёк или недействителен"},
+                status=status.HTTP_401_UNAUTHORIZED
             )
         
         # Поиск пользователя по id из токена
@@ -477,15 +477,15 @@ def update_token(request):
             user = User.objects.get(id=payload['id'])
         except User.DoesNotExist:
             return Response(
-                {"message": "Недействительный refresh token"},
-                status=status.HTTP_403_FORBIDDEN
+                {"message": "Refresh token истёк или недействителен"},
+                status=status.HTTP_401_UNAUTHORIZED
             )
         
         # Проверяем, совпадает ли refresh token с сохраненным в БД
         if user.refresh_token != refresh_token:
             return Response(
-                {"message": "Недействительный refresh token"},
-                status=status.HTTP_403_FORBIDDEN
+                {"message": "Refresh token истёк или недействителен"},
+                status=status.HTTP_401_UNAUTHORIZED
             )
         
         # Генерация нового access token
