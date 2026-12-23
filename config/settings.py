@@ -155,6 +155,16 @@ WSGI_APPLICATION = 'config.wsgi.application'
 AUTH_USER_MODEL = 'recipes.User'
 
 
+# Объектное хранилище (S3-совместимое, Cloud.ru)
+S3_ENDPOINT_URL = os.getenv('S3_ENDPOINT_URL', 'https://s3.cloud.ru')
+S3_BUCKET = os.getenv('S3_BUCKET', 'recipes-photo')
+S3_REGION = os.getenv('S3_REGION', 'ru-central-1')
+S3_ACCESS_KEY = os.getenv('S3_ACCESS_KEY', '')
+S3_SECRET_KEY = os.getenv('S3_SECRET_KEY', '')
+S3_PUBLIC_URL = os.getenv('S3_PUBLIC_URL', 'https://recipes-photo.s3.cloud.ru')
+S3_ADDRESSING_STYLE = os.getenv('S3_ADDRESSING_STYLE', 'virtual')
+
+
 # Database
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 

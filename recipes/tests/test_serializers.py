@@ -25,7 +25,7 @@ class RecipeSerializerTest(TestCase):
             'ingredients': ['паста', 'бекон', 'яйца'],
             'equipment': ['кастрюля', 'половник'],
             'dish_types': ['ужин'],
-            'photos': ['http://example.com/photo1.jpg']
+            'photos': []
         }
     
     def test_valid_recipe_creation(self):

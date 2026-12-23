@@ -113,7 +113,7 @@ class Photo(models.Model):
         related_name='photos'
     )
 
-    image_url = models.URLField()
+    image_key = models.CharField(max_length=512)
 
     def __str__(self):
         return f"Photo for {self.recipe.name}"

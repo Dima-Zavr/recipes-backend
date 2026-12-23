@@ -1,5 +1,8 @@
 from rest_framework import serializers
 from django.contrib.auth.models import User
+from django.db import transaction
+from .images import build_photo_key, prepare_image
+from .storage import delete_image, get_image_url, upload_image
 from .models import (
     Recipe,
     Ingredient,
@@ -11,8 +14,17 @@ from .models import (
 )
 
 
+class PhotoUploadField(serializers.FileField):
+    """Поле загрузки фото: проверяет содержимое и нормализует изображение."""
+
+    def to_internal_value(self, data):
+        uploaded_file = super().to_internal_value(data)
+        return prepare_image(uploaded_file)
+
+
+"""Сериализатор для карточек рецептов"""
 class RecipeCardSerializer(serializers.ModelSerializer):
-    """Сериализатор для карточек рецептов"""
+    
     photos = serializers.SerializerMethodField()
     like = serializers.SerializerMethodField()
     
@@ -22,7 +34,7 @@ class RecipeCardSerializer(serializers.ModelSerializer):
     
     def get_photos(self, obj):
         """Возвращает список URL всех фотографий рецепта"""
-        return [photo.image_url for photo in obj.photos.all()]
+        return [get_image_url(photo.image_key) for photo in obj.photos.all()]
     
     def get_like(self, obj):
         """Проверяет, лайкнул ли текущий пользователь этот рецепт"""
@@ -31,9 +43,9 @@ class RecipeCardSerializer(serializers.ModelSerializer):
             return request.user.liked_recipes.filter(id=obj.id).exists()
         return False
 
-
+"""Для детальной страницы рецепта (полная информация)"""
 class RecipeInfSerializer(serializers.ModelSerializer):
-    """Для детальной страницы рецепта (полная информация)"""
+    
     photos = serializers.SerializerMethodField()
     ingredients = serializers.SerializerMethodField()
     equipments = serializers.SerializerMethodField()
@@ -67,7 +79,7 @@ class RecipeInfSerializer(serializers.ModelSerializer):
 
     
     def get_photos(self, obj):
-        return [photo.image_url for photo in obj.photos.all()]
+        return [get_image_url(photo.image_key) for photo in obj.photos.all()]
     
     def get_ingredients(self, obj):
         return [ingredient.name for ingredient in obj.ingredients.all()]
@@ -78,9 +90,9 @@ class RecipeInfSerializer(serializers.ModelSerializer):
     def get_dishtypes(self, obj):
         return [dishtype.name for dishtype in obj.dishtypes.all()]
 
-
+"""Сериализатор для создания рецепта"""
 class RecipeCreateSerializer(serializers.ModelSerializer):
-    """Сериализатор для создания рецепта"""
+    
     ingredients = serializers.ListField(
         child=serializers.CharField(),
         write_only=True,
@@ -97,7 +109,7 @@ class RecipeCreateSerializer(serializers.ModelSerializer):
         required=False
     )
     photos = serializers.ListField(
-        child=serializers.URLField(),
+        child=PhotoUploadField(),
         write_only=True,
         required=False
     )
@@ -119,38 +131,52 @@ class RecipeCreateSerializer(serializers.ModelSerializer):
         
         # Создаем рецепт
         request = self.context.get('request')
-        recipe = Recipe.objects.create(
-            author=request.user,
-            **validated_data
-        )
-        
-        # Добавляем ингредиенты (создаем если не существуют)
-        for ingredient_name in ingredients_data:
-            ingredient, _ = Ingredient.objects.get_or_create(name=ingredient_name.lower())
-            recipe.ingredients.add(ingredient)
-        
-        # Добавляем оборудование
-        for equipments_name in equipments_data:
-            equip, _ = Equipment.objects.get_or_create(name=equipments_name.lower())
-            recipe.equipments.add(equip)
-        
-        # Добавляем типы блюд
-        for dishtype_name in dishtypes_data:
-            dishtype, _ = DishType.objects.get_or_create(
-                name=dishtype_name.lower(),
-                defaults={'slug': dishtype_name.lower().replace(' ', '-')}
-            )
-            recipe.dishtypes.add(dishtype)
-        
-        # Добавляем фото
-        for photo_url in photos_data:
-            Photo.objects.create(recipe=recipe, image_url=photo_url)
+        uploaded_keys = []
+        try:
+            with transaction.atomic():
+                recipe = Recipe.objects.create(
+                    author=request.user,
+                    **validated_data
+                )
+                
+                # Добавляем ингредиенты (создаем если не существуют)
+                for ingredient_name in ingredients_data:
+                    ingredient, _ = Ingredient.objects.get_or_create(name=ingredient_name.lower())
+                    recipe.ingredients.add(ingredient)
+                
+                # Добавляем оборудование
+                for equipments_name in equipments_data:
+                    equip, _ = Equipment.objects.get_or_create(name=equipments_name.lower())
+                    recipe.equipments.add(equip)
+                
+                # Добавляем типы блюд
+                for dishtype_name in dishtypes_data:
+                    dishtype, _ = DishType.objects.get_or_create(
+                        name=dishtype_name.lower(),
+                        defaults={'slug': dishtype_name.lower().replace(' ', '-')}
+                    )
+                    recipe.dishtypes.add(dishtype)
+                
+                # Загружаем фото в хранилище и сохраняем ключи в БД
+                for prepared_image in photos_data:
+                    key = build_photo_key(recipe.id, prepared_image.extension)
+                    upload_image(
+                        key,
+                        prepared_image.content,
+                        prepared_image.content_type,
+                    )
+                    uploaded_keys.append(key)
+                    Photo.objects.create(recipe=recipe, image_key=key)
+        except Exception:
+            for key in uploaded_keys:
+                delete_image(key)
+            raise
         
         return recipe
 
-
+"""Сериализатор для обновления рецепта"""
 class RecipeUpdateSerializer(serializers.ModelSerializer):
-    """Сериализатор для обновления рецепта"""
+    
     ingredients = serializers.ListField(
         child=serializers.CharField(),
         write_only=True,
@@ -167,7 +193,7 @@ class RecipeUpdateSerializer(serializers.ModelSerializer):
         required=False
     )
     photos = serializers.ListField(
-        child=serializers.URLField(),
+        child=PhotoUploadField(),
         write_only=True,
         required=False
     )
@@ -181,43 +207,65 @@ class RecipeUpdateSerializer(serializers.ModelSerializer):
         ]
     
     def update(self, instance, validated_data):
-        # Обновляем основные поля
-        instance.name = validated_data.get('name', instance.name)
-        instance.description = validated_data.get('description', instance.description)
-        instance.cook_time = validated_data.get('cook_time', instance.cook_time)
-        instance.calories = validated_data.get('calories', instance.calories)
-        instance.cook_steps = validated_data.get('cook_steps', instance.cook_steps)
-        instance.state = validated_data.get('state', instance.state)
-    
-        # Обновляем ингредиенты
-        if 'ingredients' in validated_data:
-            instance.ingredients.clear()
-            for ingredient_name in validated_data['ingredients']:
-                ingredient, _ = Ingredient.objects.get_or_create(name=ingredient_name.lower())
-                instance.ingredients.add(ingredient)
-        
-        # Обновляем оборудование
-        if 'equipments' in validated_data:
-            instance.equipments.clear()
-            for equipments_name in validated_data['equipments']:
-                equip, _ = Equipment.objects.get_or_create(name=equipments_name.lower())
-                instance.equipments.add(equip)
-        
-        # Обновляем типы блюд
-        if 'dishtypes' in validated_data:
-            instance.dishtypes.clear()
-            for dishtype_name in validated_data['dishtypes']:
-                dishtype, _ = DishType.objects.get_or_create(
-                    name=dishtype_name.lower(),
-                    defaults={'slug': dishtype_name.lower().replace(' ', '-')}
-                )
-                instance.dishtypes.add(dishtype)
-        
-        # Обновляем фото
-        if 'photos' in validated_data:
-            instance.photos.all().delete()  # Удаляем старые фото
-            for photo_url in validated_data['photos']:
-                Photo.objects.create(recipe=instance, image_url=photo_url)
-        
-        instance.save()
+        photos_provided = 'photos' in validated_data
+        photos_data = validated_data.pop('photos', [])
+        uploaded_keys = []
+
+        try:
+            # Сначала загружаем новые фото, чтобы при ошибке не потерять старые
+            if photos_provided:
+                for prepared_image in photos_data:
+                    key = build_photo_key(instance.id, prepared_image.extension)
+                    upload_image(
+                        key,
+                        prepared_image.content,
+                        prepared_image.content_type,
+                    )
+                    uploaded_keys.append(key)
+
+            with transaction.atomic():
+                # Обновляем основные поля
+                instance.name = validated_data.get('name', instance.name)
+                instance.description = validated_data.get('description', instance.description)
+                instance.cook_time = validated_data.get('cook_time', instance.cook_time)
+                instance.calories = validated_data.get('calories', instance.calories)
+                instance.cook_steps = validated_data.get('cook_steps', instance.cook_steps)
+                instance.state = validated_data.get('state', instance.state)
+            
+                # Обновляем ингредиенты
+                if 'ingredients' in validated_data:
+                    instance.ingredients.clear()
+                    for ingredient_name in validated_data['ingredients']:
+                        ingredient, _ = Ingredient.objects.get_or_create(name=ingredient_name.lower())
+                        instance.ingredients.add(ingredient)
+                
+                # Обновляем оборудование
+                if 'equipments' in validated_data:
+                    instance.equipments.clear()
+                    for equipments_name in validated_data['equipments']:
+                        equip, _ = Equipment.objects.get_or_create(name=equipments_name.lower())
+                        instance.equipments.add(equip)
+                
+                # Обновляем типы блюд
+                if 'dishtypes' in validated_data:
+                    instance.dishtypes.clear()
+                    for dishtype_name in validated_data['dishtypes']:
+                        dishtype, _ = DishType.objects.get_or_create(
+                            name=dishtype_name.lower(),
+                            defaults={'slug': dishtype_name.lower().replace(' ', '-')}
+                        )
+                        instance.dishtypes.add(dishtype)
+                
+                # Обновляем фото: старые удалятся из хранилища после коммита
+                if photos_provided:
+                    instance.photos.all().delete()
+                    for key in uploaded_keys:
+                        Photo.objects.create(recipe=instance, image_key=key)
+                
+                instance.save()
+        except Exception:
+            for key in uploaded_keys:
+                delete_image(key)
+            raise
+
         return instance
