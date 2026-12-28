@@ -7,7 +7,13 @@ from django.db.models import Min, Max, Q
 from django.core.cache import cache
 from django.shortcuts import get_object_or_404
 from .models import Recipe, User, DishType
-from .serializers import RecipeCardSerializer, RecipeInfSerializer, RecipeCreateSerializer, RecipeUpdateSerializer
+from .serializers import (
+    RecipeCardSerializer,
+    RecipeInfSerializer,
+    RecipeCreateSerializer,
+    RecipeUpdateSerializer,
+)
+from .middleware import normalize_recipe_form_data
 from django.contrib.auth import get_user_model
 from .auth_serializers import RegisterSerializer, LoginSerializer, UpdateTokenSerializer, UserDataSerializer, ChangeUserDataSerializer, ChangePasswordSerializer
 from .jwt_utils import verify_refresh_token, generate_access_token, generate_refresh_token
@@ -293,7 +299,7 @@ def create_recipe(request):
     """Создание нового рецепта"""
     try:
         serializer = RecipeCreateSerializer(
-            data=request.data,
+            data=normalize_recipe_form_data(request.data),
             context={'request': request}
         )
         
@@ -349,7 +355,7 @@ def update_recipe(request, recipe_id):
         partial = request.method == 'PATCH'
         serializer = RecipeUpdateSerializer(
             recipe,
-            data=request.data,
+            data=normalize_recipe_form_data(request.data),
             partial=partial,
             context={'request': request}
         )

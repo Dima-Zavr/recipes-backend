@@ -1,7 +1,6 @@
 from rest_framework import serializers
 from django.contrib.auth.models import User
 from django.db import transaction
-from .images import build_photo_key, prepare_image
 from .storage import delete_image, get_image_url, upload_image
 from .models import (
     Recipe,
@@ -12,14 +11,7 @@ from .models import (
     Comment,
     AdminComment
 )
-
-
-class PhotoUploadField(serializers.FileField):
-    """Поле загрузки фото: проверяет содержимое и нормализует изображение."""
-
-    def to_internal_value(self, data):
-        uploaded_file = super().to_internal_value(data)
-        return prepare_image(uploaded_file)
+from .middleware import RecipeFormDataMixin, PhotoUploadField, build_photo_key
 
 
 """Сериализатор для карточек рецептов"""
@@ -91,7 +83,7 @@ class RecipeInfSerializer(serializers.ModelSerializer):
         return [dishtype.name for dishtype in obj.dishtypes.all()]
 
 """Сериализатор для создания рецепта"""
-class RecipeCreateSerializer(serializers.ModelSerializer):
+class RecipeCreateSerializer(RecipeFormDataMixin, serializers.ModelSerializer):
     
     ingredients = serializers.ListField(
         child=serializers.CharField(),
@@ -175,7 +167,7 @@ class RecipeCreateSerializer(serializers.ModelSerializer):
         return recipe
 
 """Сериализатор для обновления рецепта"""
-class RecipeUpdateSerializer(serializers.ModelSerializer):
+class RecipeUpdateSerializer(RecipeFormDataMixin, serializers.ModelSerializer):
     
     ingredients = serializers.ListField(
         child=serializers.CharField(),
