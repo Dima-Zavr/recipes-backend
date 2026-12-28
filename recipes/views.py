@@ -17,8 +17,7 @@ from .middleware import normalize_recipe_form_data
 from django.contrib.auth import get_user_model
 from .auth_serializers import RegisterSerializer, LoginSerializer, UpdateTokenSerializer, UserDataSerializer, ChangeUserDataSerializer, ChangePasswordSerializer
 from .jwt_utils import verify_refresh_token, generate_access_token, generate_refresh_token
-from django.views.decorators.cache import cache_page
-from django.views.decorators.vary import vary_on_headers
+from .cache import get_card_recipes_cache_version, increment_card_recipes_cache_version, get_inf_recipe_cache_version, increment_inf_recipe_cache_version
 
 User = get_user_model()
 
@@ -65,20 +64,28 @@ def get_filter_data(filters_for_calc):
     
     return filter_data
 
-
 @api_view(['GET'])
 @permission_classes([AllowAny])
-@cache_page(60 * 5)  # Кэшируем ответ на 5 минут
-@vary_on_headers('Authorization')  # Разные кэши для авторизованных и неавторизованных
 def card_recipes(request, type_recipes):
     try:
 
-        # Проверяем, авторизован ли пользователь
+        # Получаем параметры запроса
+        query_params = request.GET.urlencode()
+
+        # Получаем текущую версию кэша
+        cache_version = get_card_recipes_cache_version()
+
+        # Формируем ключ с учётом версии
+        cache_key = (
+            f'card_recipes_v{cache_version}_'
+            f'{type_recipes}_{hash(query_params)}'
+        )
+
+        # Проверяем кэш только для неавторизованных пользователей
         if not request.user.is_authenticated:
-            # Для неавторизованных используем кэширование
-            cache_key = f'card_recipes_{type_recipes}_{hash(request.GET.urlencode())}'
             cached_response = cache.get(cache_key)
-            if cached_response:
+
+            if cached_response is not None:
                 return Response(cached_response, status=status.HTTP_200_OK)
 
         # Получаем параметры из query string
@@ -241,11 +248,26 @@ def card_recipes(request, type_recipes):
 
 @api_view(['GET'])
 @permission_classes([AllowAny])
-@cache_page(60 * 15)  # Детальные страницы кэшируем дольше — 15 минут
 def inf_recipe(request, recipe_id):
     try:
+        # Получаем текущую версию кэша рецепта
+        cache_version = get_inf_recipe_cache_version(recipe_id)
+
+        # Формируем ключ кэша
+        cache_key = f'inf_recipe_{recipe_id}_v{cache_version}'
+
+        # Проверяем наличие данных в кэше
+        cached_data = cache.get(cache_key)
+
+        if cached_data is not None:
+            return Response(cached_data, status=status.HTTP_200_OK)
+
+        # Получаем рецепт
         recipe = get_object_or_404(Recipe, id=recipe_id)
         serializer = RecipeInfSerializer(recipe, context={'request': request})
+
+        # Сохраняем результат в кэш на 15 минут
+        cache.set(cache_key, serializer.data, 900)
 
         return Response(serializer.data, status=status.HTTP_200_OK)
     except Exception as error:
@@ -306,6 +328,9 @@ def create_recipe(request):
         if serializer.is_valid():
             recipe = serializer.save()
             
+            # Обновляем версию кэша списков рецептов
+            increment_card_recipes_cache_version()
+
             return Response({
                 "message": "Рецепт успешно создан",
                 "recipe_id": recipe.id,
@@ -362,7 +387,13 @@ def update_recipe(request, recipe_id):
         
         if serializer.is_valid():
             updated_recipe = serializer.save()
-            
+
+            # Обновляем версию кэша списков рецептов
+            increment_card_recipes_cache_version()
+
+            # Обновляем версию кэша конкретного рецепта
+            increment_inf_recipe_cache_version(updated_recipe.id)
+
             return Response({
                 "message": "Рецепт успешно обновлен",
                 "recipe_id": updated_recipe.id,
@@ -411,6 +442,10 @@ def delete_recipe(request, recipe_id):
         # Меняем статус на archived
         recipe.state = 'archived'
         recipe.save()
+
+        # Обновляем версии кэша
+        increment_card_recipes_cache_version()
+        increment_inf_recipe_cache_version(recipe.id)
         
         return Response(
             {"message": "Рецепт успешно удален"},
