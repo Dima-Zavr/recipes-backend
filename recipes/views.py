@@ -297,6 +297,9 @@ def like_recipe(request, recipe_id):
             is_liked = True
             message = "Рецепт добавлен в избранное"
         
+        # Обновляем версию кэша конкретного рецепта
+        increment_inf_recipe_cache_version(recipe_id)
+
         return Response({
             "message": message,
             "is_liked": is_liked,
