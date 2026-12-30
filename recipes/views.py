@@ -6,12 +6,14 @@ from rest_framework.pagination import PageNumberPagination
 from django.db.models import Min, Max, Q
 from django.core.cache import cache
 from django.shortcuts import get_object_or_404
-from .models import Recipe, User, DishType
+from .models import Recipe, User, DishType, Comment
 from .serializers import (
     RecipeCardSerializer,
     RecipeInfSerializer,
     RecipeCreateSerializer,
     RecipeUpdateSerializer,
+    CommentSerializer,
+    CommentCreateSerializer,
 )
 from .middleware import normalize_recipe_form_data
 from django.contrib.auth import get_user_model
@@ -455,6 +457,67 @@ def delete_recipe(request, recipe_id):
             status=status.HTTP_200_OK
         )
         
+    except Exception as error:
+        return Response(
+            {"message": str(error)},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def comments_list(request, recipe_id):
+    """Получение всех комментариев рецепта"""
+    try:
+        recipe = get_object_or_404(Recipe, id=recipe_id)
+
+        comments = recipe.comments.select_related('user').order_by('-created_at')
+        serializer = CommentSerializer(comments, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+    except Recipe.DoesNotExist:
+        return Response(
+            {"message": "Рецепт не найден"},
+            status=status.HTTP_404_NOT_FOUND
+        )
+    except Exception as error:
+        return Response(
+            {"message": str(error)},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def add_comment(request, recipe_id):
+    """Создание нового комментария к рецепту"""
+    try:
+        recipe = get_object_or_404(Recipe, id=recipe_id)
+
+        serializer = CommentCreateSerializer(data=request.data)
+
+        if serializer.is_valid():
+            Comment.objects.create(
+                recipe=recipe,
+                user=request.user,
+                **serializer.validated_data
+            )
+            return Response(
+                {"message": "Комментарий успешно создан"},
+                status=status.HTTP_201_CREATED
+            )
+
+        first_error = next(iter(serializer.errors.values()))[0]
+        return Response(
+            {"message": first_error},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    except Recipe.DoesNotExist:
+        return Response(
+            {"message": "Рецепт не найден"},
+            status=status.HTTP_404_NOT_FOUND
+        )
     except Exception as error:
         return Response(
             {"message": str(error)},

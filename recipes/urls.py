@@ -15,4 +15,7 @@ urlpatterns = [
     path('recipes/create_recipe/', views.create_recipe, name='create_recipe'),
     path('recipes/update_recipe/<int:recipe_id>/', views.update_recipe, name='update_recipe'),
     path('recipes/delete_recipe/<int:recipe_id>/', views.delete_recipe, name='delete_recipe'),
+
+    path('comments/<int:recipe_id>/', views.comments_list, name='comments_list'),
+    path('comments/add_comment/<int:recipe_id>/', views.add_comment, name='add_comment'),
 ]

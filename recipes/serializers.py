@@ -261,3 +261,30 @@ class RecipeUpdateSerializer(RecipeFormDataMixin, serializers.ModelSerializer):
             raise
 
         return instance
+
+
+"""Сериализатор для получения комментариев рецепта"""
+class CommentSerializer(serializers.ModelSerializer):
+
+    user = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Comment
+        fields = ['user', 'rating', 'content']
+
+    def get_user(self, obj):
+        return {
+            'firstname': obj.user.first_name,
+            'lastname': obj.user.last_name,
+        }
+
+
+"""Сериализатор для создания комментария"""
+class CommentCreateSerializer(serializers.ModelSerializer):
+
+    rating = serializers.IntegerField(min_value=1, max_value=5)
+    content = serializers.CharField()
+
+    class Meta:
+        model = Comment
+        fields = ['rating', 'content']
